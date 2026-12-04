@@ -7,8 +7,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Unzip
-        run: unzip -q ScreenLock.zip -d proj
+      - name: Find project
+        run: |
+          if [ -f settings.gradle.kts ]; then
+            echo "DIR=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+          else
+            ZIP=""
+            while IFS= read -r z; do
+              if unzip -l "$z" | grep -q "screenlock/LockScheduler.kt"; then ZIP="$z"; fi
+            done < <(find . -name "*.zip")
+            if [ -z "$ZIP" ]; then
+              echo "No project zip found. Files in repo:"
+              find . -not -path './.git/*' | head -50
+              exit 1
+            fi
+            unzip -q "$ZIP" -d proj
+            D=$(dirname "$(find proj -name settings.gradle.kts | head -1)")
+            echo "DIR=$GITHUB_WORKSPACE/$D" >> "$GITHUB_ENV"
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -17,13 +33,9 @@ jobs:
         with:
           gradle-version: 8.7
       - name: Build
-        run: |
-          DIR=$(dirname "$(find proj -name settings.gradle.kts | head -1)")
-          cd "$DIR"
-          gradle assembleDebug --no-daemon
-          mkdir -p "$GITHUB_WORKSPACE/out"
-          cp "$(find . -name app-debug.apk | head -1)" "$GITHUB_WORKSPACE/out/"
+        working-directory: ${{ env.DIR }}
+        run: gradle assembleDebug --no-daemon
       - uses: actions/upload-artifact@v4
         with:
           name: ScreenLock-apk
-          path: out/app-debug.apk
+          path: ${{ env.DIR }}/app/build/outputs/apk/debug/app-debug.apk
